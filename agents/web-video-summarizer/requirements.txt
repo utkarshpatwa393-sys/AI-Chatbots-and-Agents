@@ -2,7 +2,7 @@ validators==0.28.1
 youtube-transcript-api
 langchain-groq
 langchain
-streamlit
+streamlit>=1.43.0
 langchain-community
 pytube
 unstructured
