@@ -27,7 +27,7 @@ def validate_wav_file(path: Path) -> tuple[int, int, int]:
     try:
         with wave.open(str(path), "rb") as wf:
             return wf.getnchannels(), wf.getframerate(), wf.getnframes()
-    except wave.Error as exc:
+    except (wave.Error, EOFError, struct.error, OSError) as exc:
         raise AudioTranscriptionError(f"Invalid WAV audio file '{path.name}': {exc}") from exc
 
 
@@ -100,7 +100,7 @@ class OfflineTranscriber:
         model_path: Optional[str] = None,
         transcript_map: Optional[Mapping[str, str]] = None,
     ) -> None:
-        self.model_path = model_path or os.getenv("VOSK_MODEL_PATH")
+        self.model_path = os.getenv("VOSK_MODEL_PATH") if model_path is None else (model_path or None)
         self.transcript_map = dict(transcript_map or {})
         self.last_backend = "none"
 
@@ -154,7 +154,7 @@ class OfflineTranscriber:
         if ext == ".wav":
             validate_wav_file(path)
             vosk_text = self._try_vosk(path)
-            if vosk_text is not None:
+            if vosk_text:
                 return vosk_text
             embedded = extract_wav_comment_transcript(path)
             if embedded:

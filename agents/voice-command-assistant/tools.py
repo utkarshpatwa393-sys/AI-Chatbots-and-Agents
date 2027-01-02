@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from schemas import ParsedCommand, ToolExecutionResult
 
@@ -16,19 +18,37 @@ class SimulatedToolRouter:
     notes: list[dict] = field(default_factory=list)
     lists: dict[str, list[str]] = field(default_factory=dict)
 
-    def execute(self, parsed: ParsedCommand) -> ToolExecutionResult:
-        if parsed.intent == "unsupported":
-            return ToolExecutionResult(
-                executed=False,
-                status="unsupported",
-                message=parsed.reason or "Unsupported command.",
-            )
+    @classmethod
+    def load_state(cls, path: str | Path) -> "SimulatedToolRouter":
+        target = Path(path)
+        if not target.is_file():
+            return cls()
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return cls(
+            reminders=list(data.get("reminders", [])),
+            calendar_events=list(data.get("calendar_events", [])),
+            notes=list(data.get("notes", [])),
+            lists={k: list(v) for k, v in dict(data.get("lists", {})).items()},
+        )
 
+    def save_state(self, path: str | Path) -> None:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+
+    def execute(self, parsed: ParsedCommand) -> ToolExecutionResult:
         if parsed.needs_clarification:
             return ToolExecutionResult(
                 executed=False,
                 status="clarification_needed",
                 message=parsed.clarification_prompt or "Additional details are required.",
+            )
+
+        if parsed.intent == "unsupported":
+            return ToolExecutionResult(
+                executed=False,
+                status="unsupported",
+                message=parsed.reason or "Unsupported command.",
             )
 
         if parsed.intent == "create_reminder":

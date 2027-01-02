@@ -13,6 +13,36 @@ from tools import SimulatedToolRouter
 from transcriber import AudioTranscriptionError, OfflineTranscriber, write_synthetic_wav
 
 
+class VoiceCommandSession:
+    """Stateful voice command runner maintaining router memory across sequential commands."""
+
+    def __init__(
+        self,
+        *,
+        transcriber: Optional[OfflineTranscriber] = None,
+        router: Optional[SimulatedToolRouter] = None,
+        reference_date: Optional[str] = None,
+    ) -> None:
+        self.transcriber = transcriber or OfflineTranscriber()
+        self.router = router or SimulatedToolRouter()
+        self.reference_date = reference_date
+
+    def handle(
+        self,
+        *,
+        text: Optional[str] = None,
+        audio_path: Optional[str | Path] = None,
+        reference_date: Optional[str] = None,
+    ) -> tuple[str, ParsedCommand, ToolExecutionResult]:
+        return run_voice_command(
+            text=text,
+            audio_path=audio_path,
+            reference_date=reference_date if reference_date is not None else self.reference_date,
+            transcriber=self.transcriber,
+            router=self.router,
+        )
+
+
 def run_voice_command(
     *,
     text: Optional[str] = None,
@@ -31,7 +61,7 @@ def run_voice_command(
         raise ValueError("Provide either `text` or `audio_path`.")
 
     parsed = parse_command(transcript, reference_date=reference_date)
-    tool_router = router or SimulatedToolRouter()
+    tool_router = router if router is not None else SimulatedToolRouter()
     outcome = tool_router.execute(parsed)
     return transcript, parsed, outcome
 
@@ -67,6 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional local Vosk model directory (overrides VOSK_MODEL_PATH)",
     )
     parser.add_argument(
+        "--state-file",
+        help="Optional JSON file path to load and persist simulated router state across CLI calls",
+    )
+    parser.add_argument(
         "--generate-samples",
         metavar="DIR",
         help="Generate synthetic offline WAV examples inside DIR and exit",
@@ -94,12 +128,16 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         stt = OfflineTranscriber(model_path=args.model_path)
+        router = SimulatedToolRouter.load_state(args.state_file) if args.state_file else SimulatedToolRouter()
         transcript, parsed, outcome = run_voice_command(
             text=args.text,
             audio_path=args.audio,
             reference_date=args.reference_date,
             transcriber=stt,
+            router=router,
         )
+        if args.state_file:
+            router.save_state(args.state_file)
     except (AudioTranscriptionError, ValueError) as exc:
         print(f"Error: {exc}")
         return 1
